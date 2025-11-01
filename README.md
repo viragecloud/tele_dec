@@ -9,9 +9,10 @@ TeleDec provides a clean, efficient way to add telemetry events to your function
 - **Zero Dependencies** - Only requires the standard `:telemetry` library
 - **Compile-Time Code Generation** - All instrumentation happens at compile-time with no runtime reflection
 - **Auto-Inferred Event Names** - Automatically generate event names from module and function names
+- **Umbrella Project Support** - Per-module app configuration for multi-app monorepos
 - **Multiple Modes** - Choose between full span tracking or fast one-shot events
 - **Performance Optimized** - Minimal overhead (~700ns for span mode, ~300ns for one-shot mode)
-- **Flexible Configuration** - Global and per-function configuration options
+- **Flexible Configuration** - Global, per-module, and per-function configuration options
 - **Selective Metadata** - Capture only the arguments and variables you need
 
 ## Installation
@@ -30,13 +31,11 @@ end
 
 ### Basic Usage with Auto-Inferred Names
 
-```elixir
-# config/config.exs
-config :tele_dec, app: :my_app
+**Option 1: Per-module app (recommended for umbrella projects)**
 
-# lib/my_app/user_service.ex
+```elixir
 defmodule MyApp.UserService do
-  use TeleDec
+  use TeleDec, app: :my_app  # App specified here
 
   @telemetry_service :user_service
 
@@ -51,6 +50,25 @@ defmodule MyApp.UserService do
     users = fetch_users()
     user_count = length(users)  # This will be included in telemetry metadata
     users
+  end
+end
+```
+
+**Option 2: Global config (simpler for single-app projects)**
+
+```elixir
+# config/config.exs
+config :tele_dec, app: :my_app
+
+# lib/my_app/user_service.ex
+defmodule MyApp.UserService do
+  use TeleDec  # Uses config for app name
+
+  @telemetry_service :user_service
+
+  @telemetry true
+  def create_user(attrs) do
+    # Emits: [:my_app, :user_service, :create_user, :start/:stop/:exception]
   end
 end
 ```
@@ -93,6 +111,41 @@ defmodule MyApp.Service do
   # Functions...
 end
 ```
+
+### Per-Module App Configuration
+
+For umbrella projects or multi-app monorepos, you can specify the app name per-module, overriding the global config:
+
+```elixir
+# In app1/lib/my_app/user_service.ex
+defmodule MyApp.UserService do
+  use TeleDec, app: :my_app  # Explicit app for this module
+
+  @telemetry_service :users
+
+  @telemetry true
+  def create_user(attrs) do
+    # Emits: [:my_app, :users, :create_user, :start/:stop/:exception]
+  end
+end
+
+# In app2/lib/other_app/order_service.ex
+defmodule OtherApp.OrderService do
+  use TeleDec, app: :other_app  # Different app!
+
+  @telemetry_service :orders
+
+  @telemetry true
+  def process_order(id) do
+    # Emits: [:other_app, :orders, :process_order, :start/:stop/:exception]
+  end
+end
+```
+
+**App Name Priority:**
+1. Explicit module option (`use TeleDec, app: :my_app`) - highest priority
+2. Global config (`config :tele_dec, app: :my_app`) - fallback
+3. No app prefix if neither is set
 
 ### Function Options
 

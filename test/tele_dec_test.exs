@@ -45,6 +45,31 @@ defmodule TeleDecTest do
     end
   end
 
+  # Module testing explicit app option (overrides config)
+  defmodule ExplicitAppService do
+    @moduledoc false
+    use TeleDec, app: :explicit_app
+
+    @telemetry_service :explicit_service
+
+    @telemetry true
+    def explicit_function(x) do
+      x * 5
+    end
+  end
+
+  # Module with explicit app but no service name
+  defmodule ExplicitAppNoService do
+    @moduledoc false
+    use TeleDec, app: :explicit_app
+
+    # No @telemetry_service set - just app + function
+    @telemetry true
+    def no_service(x) do
+      x + 1
+    end
+  end
+
   # Module testing new optimization features
   defmodule OptimizedService do
     @moduledoc false
@@ -115,6 +140,11 @@ defmodule TeleDecTest do
         [:test_app, :auto_service, :auto_basic, :stop],
         [:test_app, :auto_service, :auto_with_include, :start],
         [:test_app, :auto_service, :auto_with_include, :stop],
+        # Explicit app option events
+        [:explicit_app, :explicit_service, :explicit_function, :start],
+        [:explicit_app, :explicit_service, :explicit_function, :stop],
+        [:explicit_app, :no_service, :start],
+        [:explicit_app, :no_service, :stop],
         # New optimization features
         [:test_app, :optimized, :metadata_free, :start],
         [:test_app, :optimized, :metadata_free, :stop],
@@ -198,14 +228,44 @@ defmodule TeleDecTest do
       result = AutoInferredService.auto_with_include(5)
       assert result == 21
 
-      assert_receive {:telemetry_event, [:test_app, :auto_service, :auto_with_include, :start],
-                      _measurements, _metadata}
+      assert_receive {:telemetry_event, [:test_app, :auto_service, :auto_with_include, :start], _measurements, _metadata}
 
-      assert_receive {:telemetry_event, [:test_app, :auto_service, :auto_with_include, :stop],
-                      _measurements, metadata}
+      assert_receive {:telemetry_event, [:test_app, :auto_service, :auto_with_include, :stop], _measurements, metadata}
 
       assert metadata.computed == 20
       assert metadata.result == 21
+    end
+  end
+
+  describe "explicit app option" do
+    test "uses explicit app option instead of config" do
+      result = ExplicitAppService.explicit_function(6)
+      assert result == 30
+
+      # Should use :explicit_app from use option, not :test_app from config
+      assert_receive {:telemetry_event, [:explicit_app, :explicit_service, :explicit_function, :start], measurements,
+                      metadata}
+
+      assert is_integer(measurements.monotonic_time)
+      assert metadata.x == 6
+
+      assert_receive {:telemetry_event, [:explicit_app, :explicit_service, :explicit_function, :stop], measurements,
+                      metadata}
+
+      assert is_integer(measurements.duration)
+      assert metadata.result == 30
+    end
+
+    test "explicit app without service name" do
+      result = ExplicitAppNoService.no_service(10)
+      assert result == 11
+
+      # Should have [app, function] pattern (no service)
+      assert_receive {:telemetry_event, [:explicit_app, :no_service, :start], _measurements, metadata}
+      assert metadata.x == 10
+
+      assert_receive {:telemetry_event, [:explicit_app, :no_service, :stop], _measurements, metadata}
+      assert metadata.result == 11
     end
   end
 
@@ -264,16 +324,14 @@ defmodule TeleDecTest do
       result = OptimizedService.combined_optimizations(456, "top-secret")
       assert result == 42
 
-      assert_receive {:telemetry_event, [:test_app, :optimized, :combined_optimizations, :start],
-                      _measurements, metadata}
+      assert_receive {:telemetry_event, [:test_app, :optimized, :combined_optimizations, :start], _measurements, metadata}
 
       # Should only have user_id (from args filter)
       assert Map.has_key?(metadata, :user_id)
       assert metadata.user_id == 456
       refute Map.has_key?(metadata, :_secret)
 
-      assert_receive {:telemetry_event, [:test_app, :optimized, :combined_optimizations, :stop],
-                      _measurements, metadata}
+      assert_receive {:telemetry_event, [:test_app, :optimized, :combined_optimizations, :stop], _measurements, metadata}
 
       # Should have user_id, result_count (from include), and result
       assert Map.has_key?(metadata, :user_id)

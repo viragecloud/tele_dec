@@ -63,8 +63,13 @@ end                          →  __before_compile__ generates optimized code
 ### Event Name Resolution
 
 Event names can be:
-1. **Auto-inferred**: `[:app, :service_name, :function_name]` from config + `@telemetry_service` + function name
+1. **Auto-inferred**: `[:app, :service_name, :function_name]` from `use TeleDec` option or config + `@telemetry_service` + function name
 2. **Explicit**: `@telemetry {[:custom, :event, :name], opts}`
+
+#### App Name Priority Order
+1. **Explicit module option** (highest): `use TeleDec, app: :my_app`
+2. **Global config fallback**: `Application.get_env(:tele_dec, :app)`
+3. **No app prefix**: If neither is set, uses service/function only
 
 ### Telemetry Modes
 
@@ -133,6 +138,33 @@ The ~670ns gap between one-shot and span is the `:telemetry.span/3` infrastructu
 
 ## Common Patterns
 
+### Umbrella projects with per-app event prefixes
+```elixir
+# In app1/lib/my_app/user_service.ex
+defmodule MyApp.UserService do
+  use TeleDec, app: :my_app
+
+  @telemetry_service :users
+
+  @telemetry true
+  def create_user(attrs) do
+    # Events: [:my_app, :users, :create_user, :start/:stop/:exception]
+  end
+end
+
+# In app2/lib/other_app/order_service.ex
+defmodule OtherApp.OrderService do
+  use TeleDec, app: :other_app
+
+  @telemetry_service :orders
+
+  @telemetry true
+  def process_order(id) do
+    # Events: [:other_app, :orders, :process_order, :start/:stop/:exception]
+  end
+end
+```
+
 ### High-performance instrumentation
 ```elixir
 @telemetry mode: :one_shot, args: [:user_id]
@@ -160,6 +192,8 @@ end
 ## Important Notes
 
 - **Module name**: `TeleDec` (in `lib/tele_dec.ex`)
-- **Config key**: `:tele_dec` in `config/config.exs`
+- **Config key**: `:tele_dec` in `config/config.exs` (optional, can be overridden per-module)
+- **App configuration**: Supports both global config (`Application.get_env(:tele_dec, :app)`) and per-module option (`use TeleDec, app: :my_app`). Per-module takes precedence.
 - **No helper functions**: This library intentionally does NOT provide handler attachment helpers - users should use `:telemetry` directly
-- **Compile-time config**: The `Application.get_env(:tele_dec, :app)` is called at compile time, not runtime
+- **Compile-time config**: Both config and `use` options are evaluated at compile time, not runtime
+- **Umbrella projects**: Use the per-module `app` option to allow different apps in an umbrella project to have different event prefixes

@@ -6,14 +6,11 @@ defmodule TeleDec do
 
   ### Auto-inferred event names (Recommended)
 
-  Configure the app name and set a service name at the module level:
+  You can specify the app name either globally via config or per-module:
 
-      # config/config.exs
-      config :tele_dec, app: :my_app
-
-      # In your module
+      # Option 1: Per-module app (recommended for umbrella projects)
       defmodule MyApp.UserService do
-        use TeleDec
+        use TeleDec, app: :my_app
 
         @telemetry_service :user_service
 
@@ -27,6 +24,22 @@ defmodule TeleDec do
           users = fetch_users()
           user_count = length(users)
           users
+        end
+      end
+
+      # Option 2: Global config (fallback if not specified in use)
+      # config/config.exs
+      config :tele_dec, app: :my_app
+
+      # In your module
+      defmodule MyApp.UserService do
+        use TeleDec  # Uses config
+
+        @telemetry_service :user_service
+
+        @telemetry true
+        def create_user(attrs) do
+          # Emits events: [:my_app, :user_service, :create_user, :start/stop/exception]
         end
       end
 
@@ -100,12 +113,38 @@ defmodule TeleDec do
   When you `use TeleDec`, it:
   - Registers the `@telemetry` and `@telemetry_service` module attributes
   - Sets up compile-time hooks to transform decorated functions
+
+  ## Options
+
+  - `:app` - The application name to use for auto-inferred event names.
+    Takes precedence over the global config. Useful in umbrella projects
+    where different apps need different event prefixes.
+
+  ## Examples
+
+      # Explicit app (recommended for umbrella projects)
+      defmodule MyApp.UserService do
+        use TeleDec, app: :my_app
+
+        @telemetry_service :users
+        @telemetry true
+        def create_user(attrs), do: # ...
+      end
+
+      # Falls back to global config
+      defmodule MyService do
+        use TeleDec
+
+        @telemetry true
+        def process(), do: # ...
+      end
   """
-  defmacro __using__(_opts) do
-    quote do
+  defmacro __using__(opts) do
+    quote bind_quoted: [opts: opts] do
       Module.register_attribute(__MODULE__, :telemetry, accumulate: true)
       Module.register_attribute(__MODULE__, :telemetry_service, accumulate: false)
       Module.register_attribute(__MODULE__, :decorated_funs, accumulate: true)
+      Module.put_attribute(__MODULE__, :tele_dec_app, Keyword.get(opts, :app))
 
       @on_definition {TeleDec, :__on_definition__}
       @before_compile {TeleDec, :__before_compile__}
@@ -132,12 +171,12 @@ defmodule TeleDec do
 
           # Auto-infer with opts: @telemetry include: [:foo]
           opts when is_list(opts) ->
-            event_name = infer_event_name(service_name, name)
+            event_name = infer_event_name(env.module, service_name, name)
             {event_name, opts}
 
           # Auto-infer with no opts: @telemetry true
           true ->
-            event_name = infer_event_name(service_name, name)
+            event_name = infer_event_name(env.module, service_name, name)
             {event_name, []}
         end)
         |> Enum.filter(fn {_event_name, opts} ->
@@ -156,9 +195,9 @@ defmodule TeleDec do
     Module.delete_attribute(env.module, :telemetry)
   end
 
-  defp infer_event_name(service_name, function_name) do
-    # Get configured app name
-    app = Application.get_env(:tele_dec, :app)
+  defp infer_event_name(module, service_name, function_name) do
+    # Get app name: prefer explicit module-level option over global config
+    app = Module.get_attribute(module, :tele_dec_app) || Application.get_env(:tele_dec, :app)
 
     # Build event name: [app, service_name, function_name]
     cond do
