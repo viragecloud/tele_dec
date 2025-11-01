@@ -48,7 +48,6 @@ defmodule TeleDec.MixProject do
 
   defp package do
     [
-      organization: "virage",
       licenses: ["MIT"],
       links: %{
         "GitHub" => @source_url
