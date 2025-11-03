@@ -416,8 +416,14 @@ defmodule TeleDec do
       args
       |> Enum.map(fn arg ->
         case arg do
+          # Default argument: x \\ default_value
+          # AST: {:\\, [], [{:x, [], Elixir}, default_value]}
+          {:\\, _, [{name, _, _} = var, _default]} when is_atom(name) ->
+            # Extract the variable from the default argument pattern
+            {name, var}
+
+          # Normal argument like `x` or `user`
           {name, _, _} when is_atom(name) ->
-            # Normal argument like `x` or `user`
             {name, Macro.var(name, nil)}
 
           # Pattern matched arguments or complex forms
